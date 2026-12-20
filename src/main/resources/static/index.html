@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Java + AI 智能售后 Agent</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f3f4f6; height: 100vh; display: flex; justify-content: center; }
+        .app { width: 100%; max-width: 780px; background: #fff; display: flex; flex-direction: column; height: 100vh; box-shadow: 0 0 20px rgba(0,0,0,0.06); }
+        .header { padding: 16px 20px; border-bottom: 1px solid #e5e7eb; display: flex; justify-content: space-between; align-items: center; }
+        .header h1 { font-size: 18px; color: #111827; }
+        .btn-reset { padding: 6px 12px; font-size: 13px; border: 1px solid #d1d5db; background: #fff; border-radius: 6px; cursor: pointer; }
+        .btn-reset:hover { background: #f9fafb; }
+        .messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+        .msg { max-width: 82%; padding: 12px 15px; border-radius: 12px; line-height: 1.6; font-size: 14px; white-space: pre-wrap; word-break: break-word; }
+        .user { align-self: flex-end; background: #2563eb; color: #fff; }
+        .assistant { align-self: flex-start; background: #f3f4f6; color: #1f2937; }
+        .status-log { font-size: 12px; color: #6b7280; background: #e5e7eb; padding: 4px 8px; border-radius: 6px; margin-bottom: 8px; }
+        .quick { padding: 8px 20px; display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid #f3f4f6; }
+        .quick button { font-size: 12px; padding: 5px 10px; border-radius: 14px; border: 1px solid #d1d5db; background: #fff; cursor: pointer; color: #374151; }
+        .quick button:hover { background: #eff6ff; border-color: #93c5fd; }
+        .input-bar { padding: 14px 20px; border-top: 1px solid #e5e7eb; display: flex; gap: 10px; }
+        .input-bar input { flex: 1; padding: 10px 14px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; outline: none; }
+        .input-bar input:focus { border-color: #2563eb; }
+        .input-bar button { padding: 10px 20px; background: #2563eb; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-size: 14px; }
+        .input-bar button:disabled { background: #93c5fd; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+<div class="app">
+    <div class="header">
+        <h1>🤖 智能售后 Agent（SSE 真流式）</h1>
+        <button class="btn-reset" onclick="resetSession()">清空记忆</button>
+    </div>
+
+    <div class="messages" id="messages">
+        <div class="msg assistant">你好！我是你的 Java 售后 Agent，支持查订单（1001/1002）、取消订单、以及检索售后规则。点下方快捷问题试试吧！</div>
+    </div>
+
+    <div class="quick">
+        <button onclick="quickSend('我的1001号订单拆封了还能七天无理由退货吗？微信退款几天到账？')">测试 Agentic RAG</button>
+        <button onclick="quickSend('帮我对比1001和1002哪个能取消')">对比订单状态</button>
+        <button onclick="quickSend('好的，帮我把能取消的那个取消掉')">测试多轮记忆取消</button>
+    </div>
+
+    <div class="input-bar">
+        <input id="input" placeholder="输入问题，按回车发送..." onkeydown="if(event.key==='Enter') send()" />
+        <button id="sendBtn" onclick="send()">发送</button>
+    </div>
+</div>
+
+<script>
+    const sessionId = 'web_u1';
+    const messagesEl = document.getElementById('messages');
+    const inputEl = document.getElementById('input');
+    const sendBtn = document.getElementById('sendBtn');
+
+    function quickSend(text) {
+        inputEl.value = text;
+        send();
+    }
+
+    function send() {
+        const text = inputEl.value.trim();
+        if (!text || sendBtn.disabled) return;
+
+        appendMsg('user', text);
+        inputEl.value = '';
+        sendBtn.disabled = true;
+
+        const aiBubble = appendMsg('assistant', '');
+        const statusBox = document.createElement('div');
+        const textSpan = document.createElement('span');
+        aiBubble.appendChild(statusBox);
+        aiBubble.appendChild(textSpan);
+
+        const es = new EventSource(`/agent/stream?sessionId=${sessionId}&msg=${encodeURIComponent(text)}`);
+
+        es.addEventListener('status', (e) => {
+            const log = document.createElement('div');
+            log.className = 'status-log';
+            log.textContent = e.data;
+            statusBox.appendChild(log);
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+        });
+
+        es.addEventListener('token', (e) => {
+            const payload = JSON.parse(e.data);
+            textSpan.textContent += payload.text;
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+        });
+
+        es.addEventListener('done', () => {
+            es.close();
+            sendBtn.disabled = false;
+        });
+
+        es.onerror = () => {
+            es.close();
+            sendBtn.disabled = false;
+        };
+    }
+
+    function appendMsg(role, text) {
+        const div = document.createElement('div');
+        div.className = `msg ${role}`;
+        div.textContent = text;
+        messagesEl.appendChild(div);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        return div;
+    }
+
+    async function resetSession() {
+        await fetch(`/agent/reset?sessionId=${sessionId}`);
+        messagesEl.innerHTML = '<div class="msg assistant">记忆已清空，可以重新开始测试啦！</div>';
+    }
+</script>
+</body>
+</html>

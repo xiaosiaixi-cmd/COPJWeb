@@ -20,15 +20,17 @@ public class SpringAiController {
     private final OrderTools orderTools;
     private final ChatMemory chatMemory;
 
-    public SpringAiController(ChatClient.Builder builder, OrderTools orderTools) {
+    public SpringAiController(ChatClient.Builder builder, OrderTools orderTools,MySqlChatMemoryRepository memoryRepository) {
         this.orderTools = orderTools;
         this.chatMemory = MessageWindowChatMemory.builder()
+                .chatMemoryRepository(memoryRepository)
                 .maxMessages(10)
                 .build();
 
         this.chatClient = builder
                 .defaultSystem("你是电商售后助手，全程使用中文，调用工具前不要输出任何过渡语。涉及订单和售后规则必须调用工具，严禁编造。")
                 .defaultAdvisors(
+                        new AgentGuardrailAdvisor(),
                         MessageChatMemoryAdvisor.builder(chatMemory).build(),
                         new SimpleLoggerAdvisor()
                 )
